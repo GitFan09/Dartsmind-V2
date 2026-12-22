@@ -1,0 +1,5 @@
+node_modules/
+sim/rec/
+sim/vid/
+sim/out/
+sim/*.ppm

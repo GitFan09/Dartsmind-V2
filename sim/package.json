@@ -1,0 +1,8 @@
+{
+  "name": "dartsmind-v2-sim",
+  "private": true,
+  "description": "3D-Simulator zum Testen der Pfeil-Erkennung",
+  "dependencies": {
+    "three": "^0.170.0"
+  }
+}

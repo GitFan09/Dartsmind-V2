@@ -1,0 +1,8 @@
+process.chdir(__dirname);require('fs').mkdirSync('rec',{recursive:true});require('fs').mkdirSync('vid',{recursive:true});
+const N=+process.argv[2],G0=+process.argv[3],OPT=JSON.parse(process.argv[4]||'{}'),PRE=process.argv[5]||'g';
+require('./run')(async p=>{const fs=require('fs');for(let g=G0;g<G0+N;g++){const r=await p.evaluate(([g,OPT])=>{reseed(g+100);const o={az:(rnd()<.5?-1:1)*rr(...(OPT.A||[22,50])),el:rr(...(OPT.E||[-18,22])),dist:rr(...(OPT.D||[750,1250])),roll:rr(-.06,.06),lx:rr(-50,50),ly:rr(-50,50),W:1920,H:1080,...OPT};const s=scene(o);const c=Vision.autoCalibrate(s.frame());if(!c)return null;const reg=Vision.region(c.cam,o.W,o.H,800);
+ const rot=([x,y],a)=>{const C=Math.cos(a),n=Math.sin(a);return[x*C-y*n,x*n+y*C]};const F=feeder(s,reg,rr(1.5,4),.05);const out=[];
+ const snap=()=>{F.shoot();const A=new Float32Array(reg.W*reg.H*3);for(let k=0;k<3;k++){const d=F.get().data;for(let i=0,j=0;j<A.length;i+=4,j+=3){A[j]+=d[i];A[j+1]+=d[i+1];A[j+2]+=d[i+2]}}const u=new Uint8Array(A.length);for(let j=0;j<A.length;j++)u[j]=A[j]/3+.5;let b='';for(let i=0;i<u.length;i+=32768)b+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(b)};
+ const tg=[[0,-103],[0,-103],[0,103],[Math.cos(.94)*103,Math.sin(.94)*103],[0,0],[0,-166],[120,30]][(rnd()*7)|0],sd=OPT.sd||rr(12,45);const im=[snap()],q=[];
+ while(q.length<3){const t=[tg[0]+gauss()*sd,tg[1]+gauss()*sd];if(Math.hypot(...t)>210)continue;s.add(...rot(t,-s.roll));q.push(t);im.push(snap())}
+ return{cam:c.cam.crop(reg.x,reg.y,reg.s).toJSON(),W:reg.W,H:reg.H,q,im,o}},[g,OPT]);if(!r){console.log('calfail',g);continue}fs.writeFileSync(`rec/${PRE}${g}.bin`,Buffer.concat(r.im.map(x=>Buffer.from(x,'base64'))));delete r.im;fs.writeFileSync(`rec/${PRE}${g}.json`,JSON.stringify(r))}});
