@@ -281,7 +281,7 @@ class Detector {
   /* cam: Kalibrierung in Ausschnitt-Pixeln. Rückrufe: onDart({x,y,n,m,tip,tail,conf}), onTakeout(), onState(text), onCam(cam) */
   constructor(cam, W, H, cb) { Object.assign(this, { cam, W, H, cb: cb || {}, darts: [], ref: null, empty: null, still: 0, acc: null, na: 0, hand: false, state: '', noise: 2.5, prev: null, idle: 0, fails: 0 }); this.max = 3; }
   _st(s) { if (s !== this.state) { this.state = s; this.cb.onState && this.cb.onState(s); } }
-  reset() { this.ref = this.empty = null; this.darts = []; this.hand = false; this.still = 0; this.na = 0; }
+  reset() { this.ref = this.empty = null; this.darts = []; this.hand = this.pull = false; this.still = this.na = this.fails = this.nb = 0; }
 
   push(img) {
     const { W, H } = this, B = 8, bw = (W/B)|0, bh = (H/B)|0, d = img.data, g = new Float32Array(bw*bh);
@@ -303,26 +303,37 @@ class Detector {
   _still(cur) {
     if (!this.ref) { this.ref = this.empty = cur; this._recal(cur); this._st('ready'); return; }
     if (this.darts.length && (this.hand || this.pull) && this._gone(cur)) { this._out(cur); return; }
+    if (this.darts.length) { this.nb = this._bare(cur) ? (this.nb || 0) + 1 : 0; if (this.nb >= 3) { this._out(cur); return; } }
     let r = this._diff(cur, this.ref);
     if (r.area > 60) { const s = this._shift(cur, this.ref); if (s) { this._move(s[0], s[1], cur); r = this._diff(cur, this.ref); } }
     const mm2 = this.cam.ppm**2;
-    if (r.area > 16000*mm2) { this.hand = true; this._st('busy'); if (++this.fails > 14 && !this.darts.length) this._rebase(cur); return; }
+    if (r.area > 16000*mm2) { this.hand = true; this._st('busy'); if (++this.fails > 14) { if (!this.darts.length) this._rebase(cur); else if (match(this.cam, this._img(cur)) > .5) { this.ref = cur; this.fails = 0; } } return; }
     if (r.area < 60*mm2) { this.fails = 0; this._blend(cur); this._st(this.darts.length >= this.max ? 'full' : 'ready'); return; }
     /* Wird gerade gezogen? Dann sieht die geänderte Stelle wieder aus wie das leere Board. */
     if (this.darts.length) {
       let back = 0, n = 0; const e = this._diff(cur, this.empty).D; for (let i = 0; i < r.mask.length; i++) if (r.mask[i]) { n++; if (e[i] < r.T) back++; }
       if (back > n*.7) { this.pull = true; if (this._gone(cur)) this._out(cur); else { this.ref = cur; this._st('pull'); } return; }
-      if (this.pull) { this._st('pull'); if (this._gone(cur)) this._out(cur); return; }
-      if (this.darts.length >= this.max) { this._st('full'); return; }
+      const ch = []; for (let i = 0; i < r.mask.length; i++) if (r.mask[i]) ch.push(i);
+      if (!this.pull && this._removed(ch, cur, this.ref)) this.pull = true;
+      if (this.pull) {
+        if (this._gone(cur)) { this._out(cur); return; }
+        /* Steckt schon wieder ein neuer Pfeil? Dann wurde inzwischen gezogen, auch wenn noch einer als steckend gilt. */
+        const nw = this._find(r, 1).filter(t => t.conf > .5 && !this._removed(t.pix, cur, this.ref) && this.darts.every(o => Math.hypot(o.x-t.x, o.y-t.y) > 25));
+        if (!nw.length) { this.ref = cur; this._st('pull'); return; }
+        this._out(this.ref); r = this._diff(cur, this.ref);
+      } else if (this.darts.length >= this.max) { this._st('full'); return; }
     }
-    const f = this._find(r, this.max - this.darts.length);
+    let f = this._find(r, this.max - this.darts.length); const nf = f.length;
+    /* Beim Start steckten noch Pfeile und werden jetzt gezogen: kein Wurf, sondern das neue leere Board. */
+    f = f.filter(t => !this._removed(t.pix, cur, this.ref)); if (nf && !f.length) { if (this.darts.length) { this.ref = cur; this.fails = 0; } else this._rebase(cur); this._st('ready'); return; }
+    const od = this._odd(cur, f.map(t => t.pix)); f.forEach((t, i) => t.odd = od[i]);
     if (!f.length) { if (++this.fails > 6) { this.fails = 0; if (!this.darts.length) this._rebase(cur); else this.ref = cur; } this._st('unsure'); return; }
     this.fails = 0; this.hand = false; this.ref = cur;
     for (const t of f) { if (t.L && t.conf > .55) { this.lens = (this.lens || []).concat(t.L).slice(-15); if (this.lens.length > 3) this.len = this.lens.slice().sort((a, b) => a-b)[this.lens.length >> 1]; } this.darts.push(t); this.cb.onDart && this.cb.onDart(t); }
     this._st(this.darts.length >= this.max ? 'full' : 'ready');
   }
   _rebase(cur) { this.ref = this.empty = cur; this.hand = false; this.fails = 0; this._recal(cur); }
-  _out(cur) { this.darts = []; this.pull = this.hand = false; this.ref = this.empty = cur; this.fails = 0; this._recal(cur); this._st('ready'); this.cb.onTakeout && this.cb.onTakeout(); }
+  _out(cur) { this.darts = []; this.nb = 0; this.pull = this.hand = false; this.ref = this.empty = cur; this.fails = 0; this._recal(cur); this._st('ready'); this.cb.onTakeout && this.cb.onTakeout(); }
   _blend(cur) { if (++this.idle % 4) return; const r = this.ref, same = this.ref === this.empty, o = new Float32Array(r.length); for (let i = 0; i < r.length; i++) o[i] = r[i]*.7 + cur[i]*.3; this.ref = o; if (same) this.empty = o; this.hand = false; }
   _recal(cur) {                                 // leeres Board: Ausrichtung nachziehen (Handy verrutscht?)
     const im = this._img(cur), a = match(this.cam, im), c = refine(this.cam, im, a > .6 ? [4, 3, 3, 2.5] : [11, 8, 6, 4, 3, 3]); const b = c ? match(c, im) : -1;
@@ -389,6 +400,18 @@ class Detector {
       const was = P.length ? t.contrast : 30; if (best < was*.42) gone++;
     }
     return gone === this.darts.length;
+  }
+
+  /* Wie fremd sieht eine Stelle aus, verglichen mit den üblichen Farben des Feldes darunter? 0 = blankes Board, null = liegt neben dem Board. */
+  _odd(img, lists) {
+    const { W, H, cam } = this, cls = i => { const b = cam.B(i % W, (i/W)|0), r = Math.hypot(b[0], b[1]); if (r > 168 || r < 17) return -1; const k = ((Math.atan2(b[0], -b[1])/SEG + 20.5)|0) % 20, ring = r > 100 && r < 106 || r > 163, wire = r > 97 && r < 109 || r > 160; return wire && !ring ? -1 : (ring ? 2 : 0) + (k & 1); };
+    const smp = [[], [], [], []]; for (let y = 3; y < H; y += 7) for (let x = 3; x < W; x += 7) { const i = y*W+x, c = cls(i); if (c >= 0) smp[c].push(i); }
+    const med = smp.map(q => [0, 1, 2].map(k => { const v = q.map(i => img[i*3+k]).sort((m, n) => m-n); return v[v.length >> 1] || 0; }));
+    return lists.map(pix => { const st = Math.max(1, (pix.length/500)|0); let d = 0, n = 0; for (let j = 0; j < pix.length; j += st) { const i = pix[j], c = cls(i); if (c < 0) continue; n++; let a = 0; for (let k = 0; k < 3; k++) a = Math.max(a, Math.abs(img[i*3+k] - med[c][k])); d += Math.min(70, a); } return n < 25 ? null : d/n; });
+  }
+  _removed(pix, cur, ref) { const a = this._odd(cur, [pix])[0], b = this._odd(ref, [pix])[0]; return a !== null && b - a > 8; }   // verschwand hier etwas?
+  _bare(cur) {                                  // an allen gemerkten Stellen wieder blankes Board? Hilft, wenn der Vergleich mit dem alten Leerbild versagt
+    const o = this._odd(cur, this.darts.map(t => t.pix || [])); let k = 0; for (let i = 0; i < o.length; i++) { if (o[i] === null || this.darts[i].odd == null) continue; if (o[i] > this.darts[i].odd*.45) return false; k++; } return k > 0 && k >= o.length-1;
   }
 
   /* Gewichtskarte: wie sicher gehört ein Pixel zu einem Pfeil? Schatten (nur dunkler, gleiche Farbe) zählen wenig. */

@@ -7,7 +7,8 @@ const BOT = [0, 15, 20, 25, 31, 36, 43, 52, 62, 70, 86];
 
 /* ---------- Speicher: sofort auf dem Gerät, zusätzlich im privaten Bereich des Kontos ---------- */
 const KEY = 'oche1'; let mem = null, db = null, me = null;
-const DB = Object.assign({ pl: [{ id: 'p1', name: 'Spieler 1' }, { id: 'p2', name: 'Spieler 2' }], sel: ['p1'], bot: 5, botOn: true, game: 'x01', opts: {}, hist: [], cfg: { voice: 'each', lang: 'de', beep: true }, m: null, scr: 'home', input: 'cam', len: 0, rot: 0 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+const DB = Object.assign({ pl: [{ id: 'p1', name: 'Spieler 1' }, { id: 'p2', name: 'Spieler 2' }], sel: ['p1'], bot: 5, botOn: true, game: 'x01', opts: {}, hist: [], cfg: { voice: 'each', beep: true }, m: null, scr: 'home', input: 'cam', len: 0, rot: 0 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })());
+DB.cfg.caller = DB.cfg.caller || 'george';
 const save = () => { mem = JSON.stringify(DB); try { localStorage.setItem(KEY, mem); } catch (e) { if (DB.hist.length > 20) DB.hist.length = 20; } live(); };
 let lt = 0, lb = false, ld = false; function live() { if (!db || display) return; ld = true; clearTimeout(lt); lt = setTimeout(async () => { if (lb) return live(); lb = true; ld = false; try { await db.doc(`data/users/${me}/live`).set({ json: JSON.stringify(DB.m && { ...DB.m, scr: DB.scr }), t: Date.now() }); } catch (e) { /* offline */ } lb = false; if (ld) live(); }, 150); }
 const cloudPut = (k, v) => db && db.doc(`data/users/${me}/${k}`).set({ json: JSON.stringify(v), t: Date.now() }).catch(() => {});
@@ -21,9 +22,11 @@ async function cloud() {
 }
 
 /* ---------- Ton ---------- */
-let ac; const beep = (f = 880, t = .07) => { if (!DB.cfg.beep) return; try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); const o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.25, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + t); } catch (e) { /* kein Ton */ } };
-const say = (de, en, cut) => { if (DB.cfg.voice === 'off' || !window.speechSynthesis || display) return; try { if (cut) speechSynthesis.cancel(); const g = DB.cfg.lang === 'en', u = new SpeechSynthesisUtterance(g ? en : de); u.lang = g ? 'en-GB' : 'de-DE'; const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-') === u.lang); if (v) u.voice = v; u.rate = 1.05; speechSynthesis.speak(u); } catch (e) { /* keine Stimme */ } };
-const spoken = d => !d.m ? ['daneben', 'miss'] : d.n === 25 ? (d.m === 2 ? ['Bull', 'bullseye'] : ['25', '25']) : [['', '', 'Doppel ', 'Triple '][d.m] + d.n, ['', '', 'double ', 'treble '][d.m] + d.n];
+const Caller = window.Caller, VOICES = [['george', 'George, britisch'], ['emma', 'Emma, britisch'], ['fenrir', 'Mike, US'], ['thorsten', 'Thorsten, deutsch'], ['phone', 'Stimme des Handys']], german = () => DB.cfg.caller === 'thorsten' || DB.cfg.caller === 'phone';
+const beep = (f = 880, t = .07) => { if (!DB.cfg.beep) return; try { const ac = Caller.ac(), o = ac.createOscillator(), g = ac.createGain(); o.frequency.value = f; g.gain.setValueAtTime(.25, ac.currentTime); g.gain.exponentialRampToValueAtTime(.001, ac.currentTime + t); o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + t); } catch (e) { /* kein Ton */ } };
+/* key: Clip im Stimmpaket, de/en: derselbe Satz für die Gerätestimme */
+const say = (key, de, en, cut) => { if (DB.cfg.voice === 'off' || display) return; const g = german(); Caller.say(DB.cfg.caller, key, g ? de : en, g ? 'de-DE' : 'en-GB', cut); };
+const spoken = d => !d.m ? ['miss', 'daneben', 'miss'] : d.n === 25 ? (d.m === 2 ? ['bull', 'Bull', 'bullseye'] : ['n25', '25', '25']) : [['', 'n', 'd', 't'][d.m] + d.n, ['', '', 'Doppel ', 'Triple '][d.m] + d.n, ['', '', 'double ', 'treble '][d.m] + d.n];
 
 /* ---------- Zustand ---------- */
 const S = { scr: DB.scr, edit: null, mult: 1, tm: 0, camBack: null, last: null, tests: [] }, display = location.hash === '#anzeige';
@@ -35,14 +38,17 @@ const camOn = () => eye.mode === 'run', me0 = () => s.pl[s.cur];
 const eye = new window.Eye({
   change: () => { if (eye.mode === 'cal' && S.scr === 'play' && !S.lostWait) S.lostWait = true; if (S.lostWait && eye.good >= 2 && S.scr === 'play') { S.lostWait = false; eye.run(); toast('Board wieder erkannt'); } if (S.scr === 'cam') camUI(); else if (S.scr === 'play') stat(); },
   snap: ok => toast(ok ? 'Eingerastet' : 'Noch nicht nah genug dran. Punkte genauer setzen.'),
-  dart: d => { if (S.scr === 'cam') { S.tests.push(d); beep(); say(...spoken(d)); camUI(); return; } if (S.scr !== 'play' || !DB.m) return; DB.len = eye.len || 0; const vi = DB.m.visits.length - 1, open = DB.m.visits[vi] && !DB.m.visits[vi].c; if (add({ n: d.n, m: d.m, x: Math.round(d.x), y: Math.round(d.y), q: d.conf < .6 ? 1 : 0, a: 1 })) S.camV = open ? vi : vi + 1; },
-  takeout: () => { if (S.scr !== 'play' || !DB.m) return; const i = DB.m.visits.length - 1, v = DB.m.visits[i]; if (v && !v.c && v.d.length && S.camV === i && !me0().bot) closeVisit(); },
-  state: () => stat(), lost: () => { S.lostWait = S.scr === 'play'; toast('Board verloren, ich suche es neu'); }
+  dart: d => { if (S.scr === 'cam') { S.tests.push(d); beep(); say(...spoken(d)); camUI(); return; } if (S.scr !== 'play' || !DB.m) return; DB.len = eye.len || 0;
+    /* Neuer Pfeil, obwohl die Aufnahme voll ist: Das Ziehen wurde verpasst, also ist der Nächste dran. */
+    s = play(DB.m); if (s.v.done && !me0().bot && eye.darts.length === 1) { closeVisit(true); if (S.scr !== 'play' || me0().bot) return; } if (add({ n: d.n, m: d.m, x: Math.round(d.x), y: Math.round(d.y), q: d.conf < .6 ? 1 : 0, a: 1 })) S.pend = false; },
+  /* S.pend: Diese Pfeile gehören zu einer Aufnahme, die schon von Hand abgeschlossen wurde. */
+  takeout: () => { const old = S.pend; S.pend = false; if (old || S.scr !== 'play' || !DB.m) return; const v = DB.m.visits[DB.m.visits.length - 1]; if (v && !v.c && v.d.length && !me0().bot) closeVisit(true); },
+  state: () => { heal(); stat(); }, lost: () => { S.lostWait = S.scr === 'play'; toast('Board verloren, ich suche es neu'); }
 });
 eye.len = DB.len || undefined; eye.rot = DB.rot || 0;
 
 /* ---------- Spielablauf ---------- */
-function start(m) { clearTimeout(S.tm); DB.m = m; S.edit = null; S.camV = -1; eye.reset(); say('Los geht’s', 'Game on', true); go('play'); turn(); }
+function start(m) { clearTimeout(S.tm); DB.m = m; S.edit = null; S.pend = eye.darts.length > 0; say('on', 'Los geht’s', 'Game on', true); go('play'); turn(); }
 function newMatch() { const g = GAMES[DB.game], pl = DB.pl.filter(p => DB.sel.includes(p.id)).sort((a, b) => DB.sel.indexOf(a.id) - DB.sel.indexOf(b.id)).map(p => ({ id: p.id, name: p.name })); if (DB.botOn && g.bot) pl.push({ id: 'bot' + DB.bot, name: 'Bot ' + DB.bot, bot: DB.bot }); start({ id: uid(), t: Date.now(), game: DB.game, opts: optsOf(DB.game), seed: 1 + Math.floor(Math.random() * 2e9), players: pl, visits: [] }); }
 const cur = () => { const L = DB.m.visits; if (!L.length || L[L.length - 1].c) L.push({ d: [], c: false }); return L[L.length - 1]; };
 function add(d, bot) {
@@ -51,21 +57,29 @@ function add(d, bot) {
   if (s.v.done) { announce(); if (!bot && !(camOn() && d.a)) arm(); } return true;
 }
 function arm() { S.arm = true; clearTimeout(S.tm); S.tm = setTimeout(closeVisit, 1600); foot(); }
-function announce() { const g = GAMES[DB.m.game], p = me0(), x = g.sum(s, p); if (DB.m.game === 'x01' && s.v.win) { const w = p.legs + 1 >= DB.m.opts.legs && p.sets + 1 >= DB.m.opts.sets; return say(w ? 'Spiel und Match, ' + p.name : 'Leg für ' + p.name, w ? 'Game shot and the match, ' + p.name : 'Game shot, ' + p.name); } if (s.v.bust) return say('Überworfen', 'No score'); say(x + (g.sumLabel ? ' ' + g.sumLabel : ''), String(x)); }
-function closeVisit() { clearTimeout(S.tm); S.arm = false; cur().c = true; S.edit = null; s = play(DB.m); save(); if (s.winner !== null) return finish(); draw(); turn(); }
+function announce() { const g = GAMES[DB.m.game], p = me0(), x = g.sum(s, p); if (DB.m.game === 'x01' && s.v.win) { const w = p.legs + 1 >= DB.m.opts.legs && p.sets + 1 >= DB.m.opts.sets; return say(w ? 'match' : 'leg', w ? 'Spiel und Match, ' + p.name : 'Leg für ' + p.name, w ? 'Game shot and the match, ' + p.name : 'Game shot, ' + p.name); } if (s.v.bust) return say('bust', 'Überworfen', 'No score'); say(x === 0 && g.sumLabel ? 'miss' : 'n' + x, x + (g.sumLabel ? ' ' + g.sumLabel : ''), String(x)); }
+/* Aufnahme voll, Board leer, aber kein Ziehen gemeldet (z. B. nach neuem Ausrichten): von selbst weiter */
+function heal() { if (S.scr === 'play' && DB.m && camOn() && !S.arm && sheet.hidden && !eye.darts.length && eye.state === 'ready') { s = play(DB.m); if (s.v.done && s.winner === null && !me0().bot) arm(); } }
+function closeVisit(cam) { if (cam !== true && camOn() && eye.darts.length && !me0().bot) S.pend = true; clearTimeout(S.tm); S.arm = false; cur().c = true; S.edit = null; s = play(DB.m); save(); if (s.winner !== null) return finish(); draw(); turn(); }
 function turn() {
   s = play(DB.m); clearTimeout(S.tm); S.arm = false; const p = me0(); if (p.bot) { const m = DB.m, step = () => { if (DB.m !== m || S.scr !== 'play') return; s = play(m); if (!me0().bot) return; if (s.v.done) { S.tm = setTimeout(closeVisit, 1300); return; } add(botThrow(s, m), true); S.tm = setTimeout(step, 1000); }; S.tm = setTimeout(step, 1100); }
-  else if (DB.m.game === 'x01' && p.in && DB.m.visits.length && window.Games.route(p.score, 3, DB.m.opts.out)) say(`${p.name}, Rest ${p.score}`, `${p.name}, you require ${p.score}`);
+  else if (DB.m.game === 'x01' && p.in && DB.m.visits.length && window.Games.route(p.score, 3, DB.m.opts.out)) say('r' + p.score, `${p.name}, Rest ${p.score}`, `${p.name}, you require ${p.score}`);
   draw();
 }
 function undo() {
   clearTimeout(S.tm); S.arm = false; const L = DB.m.visits; if (L.length && !L[L.length-1].c && !L[L.length-1].d.length) L.pop();
   const isBot = i => { const t = play({ ...DB.m, visits: L.slice(0, i) }); return !!t.pl[t.cur].bot; }; const onlyBots = DB.m.players.every(p => p.bot);
   while (L.length && !onlyBots && isBot(L.length - 1)) L.pop();
-  if (L.length) { const v = L[L.length-1]; v.c = false; v.d.pop(); if (!v.d.length) L.pop(); } S.camV = -1; s = play(DB.m); save(); if (S.scr !== 'play') go('play'); else draw(); if (me0().bot) turn();
+  if (L.length) { const v = L[L.length-1]; v.c = false; v.d.pop(); if (!v.d.length) L.pop(); } s = play(DB.m); save(); if (S.scr !== 'play') go('play'); else draw(); if (me0().bot) turn();
 }
-function setDart(vi, i, d) { const v = DB.m.visits[vi]; if (!v) return; if (d) v.d[i] = d; else v.d.splice(i, 1); s = play(DB.m); while (v.d.length > 1 && !v.c) { const k = play({ ...DB.m, visits: DB.m.visits.slice(0, vi).concat({ d: v.d.slice(0, -1), c: false }) }); if (k.v.done) v.d.pop(); else break; } s = play(DB.m); save(); closeSheet(); if (s.winner !== null) return finish(); draw(); if (s.v.done && !camOn()) arm(); }
-function finish() { const m = DB.m; m.end = Date.now(); m.win = s.winner; DB.hist = [m, ...DB.hist.filter(h => h.id !== m.id)].slice(0, 300); cloudPut('m' + m.id, m); eye.reset(); go('end'); }
+function setDart(vi, i, d) { const v = DB.m.visits[vi]; if (!v) return; if (d) v.d[i] = d; else v.d.splice(i, 1); s = play(DB.m); while (v.d.length > 1 && !v.c) { const k = play({ ...DB.m, visits: DB.m.visits.slice(0, vi).concat({ d: v.d.slice(0, -1), c: false }) }); if (k.v.done) v.d.pop(); else break; } s = play(DB.m); save(); closeSheet(); if (s.winner !== null) return finish(); draw(); if (s.v.done && !(camOn() && eye.darts.length)) arm(); }
+function finish() { const m = DB.m; m.end = Date.now(); m.win = s.winner; DB.hist = [m, ...DB.hist.filter(h => h.id !== m.id)].slice(0, 300); cloudPut('m' + m.id, m); go('end'); }
+
+/* ---------- Als App installieren ---------- */
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true; let prompt = null;
+const install = () => prompt ? '<button class="btn red" data-a="inst">Jetzt installieren</button>' : ios ? '<p>In Safari unten auf <b>Teilen</b> tippen, dann <b>Zum Home-Bildschirm</b>. Danach startet Oche wie jede andere App, im Vollbild und auch ohne Internet.</p>' : '<p>In Chrome oben rechts auf die <b>drei Punkte</b> tippen, dann <b>App installieren</b> oder <b>Zum Startbildschirm hinzufügen</b>.</p>';
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; if (S.scr === 'home' || S.scr === 'cfg') render(); });
+if (!window.claude && isSecureContext && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- Bausteine ---------- */
 const I = { back: '<path d="M15 5l-7 7 7 7"/>', vol: '<path d="M4 9v6h4l5 4V5L8 9zM17 9a4 4 0 010 6M19.500 6a8 8 0 010 12"/>', mute: '<path d="M4 9v6h4l5 4V5L8 9zM17 10l4 4M21 10l-4 4"/>', cam: '<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.500"/>', pen: '<path d="M4 20l1-4L16 5l3 3L8 19z"/>', del: '<path d="M6 6l12 12M18 6L6 18"/>' }, ico = (k, a, l) => `<button class="ico" data-a="${a}" aria-label="${l}"><svg viewBox="0 0 24 24">${I[k]}</svg></button>`;
@@ -88,7 +102,7 @@ const X = {
   home() {
     const m = DB.m && !DB.m.end ? DB.m : null, lastM = DB.hist[0];
     return `<div class="hero"><div class="wrap"><div class="pic">${board({ over: dartArt(3, -103, -28, '#f4e8cc') + dartArt(-9, -101, -58, '#f4e8cc') + dartArt(10, -105, 4, '#f4e8cc') })}</div><h1>Oche</h1><p>Stell das Handy neben die Scheibe. Es zählt mit.</p><div class="row">${m ? `<button class="btn go" data-a="resume">Weiterspielen: ${esc(GAMES[m.game].title(m.opts))}</button>` : lastM ? `<button class="btn go" data-a="again" data-v="${lastM.id}">Nochmal ${esc(GAMES[lastM.game].title(lastM.opts))}</button>` : '<button class="btn go" data-a="pick" data-v="x01">501 spielen</button>'}</div></div></div>
-    <div class="wrap games">${Object.entries(GAMES).map(([k, g]) => `<button data-a="pick" data-v="${k}">${gicon(k)}<span><b>${esc(g.name)}</b><span>${esc(g.desc)}</span></span></button>`).join('')}</div>${nav('home')}`;
+    ${window.claude || installed || !(prompt || ios) ? '' : `<div class="wrap inst"><h3>Hol dir Oche als App</h3>${install()}</div>`}<div class="wrap games">${Object.entries(GAMES).map(([k, g]) => `<button data-a="pick" data-v="${k}">${gicon(k)}<span><b>${esc(g.name)}</b><span>${esc(g.desc)}</span></span></button>`).join('')}</div>${nav('home')}`;
   },
   setup() {
     const g = GAMES[DB.game], o = optsOf(DB.game), n = DB.pl.filter(p => DB.sel.includes(p.id)).length + (DB.botOn && g.bot ? 1 : 0), min = g.min || 1;
@@ -119,9 +133,9 @@ const X = {
     <div class="two">${xy.length ? `<section><h3>Trefferbild</h3>${board({ over: `<g opacity=".85">${dots(xy, '#ffd23f', xy.length > 300 ? 3 : 4.5)}</g>` })}</section>` : ''}<section>${T.length ? `<h3>Average in den letzten X01-Spielen</h3><div class="bars">${T.map(x => `<div><span>${dt(x.t)}</span><i style="width:${(x.a / mx * 100).toFixed(1)}%">${x.a.toFixed(1)}</i></div>`).join('')}</div>` : ''}<h3 style="margin-top:26px">Gespielt</h3><div class="hist">${H.slice(0, 30).map(m => `<button data-a="show" data-v="${m.id}"><span>${esc(GAMES[m.game].title(m.opts))}<br><span class="mut">${esc(m.players.map(p => p.name).join(', '))}</span></span><span style="text-align:end">${dt(m.end)}<br><span class="mut">${m.players.length > 1 && m.players[m.win] ? esc(m.players[m.win].name) : ''}</span></span></button>`).join('')}</div></section></div></div>${nav('stats')}`;
   },
   cfg() {
-    return `<div class="wrap set" style="padding-top:26px"><h2 style="font-size:40px">Mehr</h2><section><h3>Ansage</h3>${seg('voice', [['each', 'Jeder Pfeil'], ['sum', 'Nur die Aufnahme'], ['off', 'Aus']], DB.cfg.voice, 'cfg')}</section><section><h3>Sprache des Callers</h3>${seg('lang', [['de', 'Deutsch'], ['en', 'Englisch']], DB.cfg.lang, 'cfg')}</section><section><h3>Treffer-Ton</h3>${seg('beep', [['true', 'An'], ['false', 'Aus']], DB.cfg.beep, 'cfg')}</section>
-    <section><h3>Großer Punktestand auf einem zweiten Gerät</h3><p>Öffne diese App auf Tablet, Laptop oder Fernseher mit demselben Konto und tippe dort auf den Knopf. Das Gerät zeigt dann live, was am Board passiert.</p><p style="margin-top:12px"><button class="btn" data-a="disp">Dieses Gerät als Anzeige nutzen</button></p></section>
-    <section><h3>Spieler</h3><div class="pls">${DB.pl.map(p => `<div class="pl"><button data-a="ren" data-v="${p.id}">${esc(p.name)}</button>${ico('del', 'delp', p.name + ' entfernen').replace('data-a', `data-v="${p.id}" data-a`)}</div>`).join('')}</div></section><section><h3>Mit Freunden teilen</h3><claude-share></claude-share><p class="mut">Jeder hat seine eigenen Spieler und Statistiken.</p></section></div>${nav('cfg')}`;
+    return `<div class="wrap set" style="padding-top:26px"><h2 style="font-size:40px">Mehr</h2><section><h3>Ansage</h3>${seg('voice', [['each', 'Jeder Pfeil'], ['sum', 'Nur die Aufnahme'], ['off', 'Aus']], DB.cfg.voice, 'cfg')}</section><section><h3>Caller</h3>${seg('caller', VOICES, DB.cfg.caller, 'cfg')}<p class="mut" style="margin-top:10px">${DB.cfg.caller === 'phone' ? 'Klingt je nach Handy anders, sagt dafür die Namen an.' : ios ? 'Nichts zu hören? Dann ist beim iPhone der Stummschalter an.' : 'Antippen zum Probehören.'}</p></section><section><h3>Treffer-Ton</h3>${seg('beep', [['true', 'An'], ['false', 'Aus']], DB.cfg.beep, 'cfg')}</section>
+    ${window.claude ? `<section><h3>Großer Punktestand auf einem zweiten Gerät</h3><p>Öffne diese App auf Tablet, Laptop oder Fernseher mit demselben Konto und tippe dort auf den Knopf. Das Gerät zeigt dann live, was am Board passiert.</p><p style="margin-top:12px"><button class="btn" data-a="disp">Dieses Gerät als Anzeige nutzen</button></p></section>` : installed ? '' : `<section><h3>Als App aufs Handy</h3>${install()}</section>`}
+    <section><h3>Spieler</h3><div class="pls">${DB.pl.map(p => `<div class="pl"><button data-a="ren" data-v="${p.id}">${esc(p.name)}</button>${ico('del', 'delp', p.name + ' entfernen').replace('data-a', `data-v="${p.id}" data-a`)}</div>`).join('')}</div></section>${window.claude ? '<section><h3>Mit Freunden teilen</h3><claude-share></claude-share><p class="mut">Jeder hat seine eigenen Spieler und Statistiken.</p></section>' : ''}</div>${nav('cfg')}`;
   }
 };
 
@@ -136,7 +150,7 @@ function draw() { if (S.scr !== 'play' && !display) return; const q = c => app.q
 const liveAvg = p => { const n = p.darts, x = p.pts + (s.v.bust ? 0 : s.v.start - p.score); return n ? (x / n * 3).toFixed(1) : '0.0'; };
 function inp() {
   const q = app.querySelector('.inp'); if (!q) return; if (display) { q.innerHTML = q.innerHTML && 0 || `<div class="pane">${board({ over: dots(s.v.darts, '#fff', 7) })}</div>`; return; }
-  if (q.dataset.k !== DB.input) { q.dataset.k = DB.input; q.innerHTML = `<div class="tabs" role="tablist">${[['cam', 'Kamera'], ['board', 'Board'], ['keys', 'Tasten']].map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${DB.input === k}">${n}</button>`).join('')}</div><div class="pane"></div>`; if (DB.input === 'cam') { const c = document.createElement('canvas'); q.lastChild.append(c); q.lastChild.insertAdjacentHTML('beforeend', '<div class="stat"><span></span></div>'); eye.canvas = c; } }
+  if (q.dataset.k !== DB.input) { q.dataset.k = DB.input; q.innerHTML = `<div class="tabs" role="tablist">${[['cam', 'Kamera'], ['board', 'Board'], ['keys', 'Tasten']].map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" aria-selected="${DB.input === k}">${n}</button>`).join('')}</div><div class="pane"></div>`; if (DB.input === 'cam') { const c = document.createElement('canvas'); q.lastChild.append(c); q.lastChild.insertAdjacentHTML('beforeend', '<div class="stat"><span></span><button data-a="pulled" hidden>Schon gezogen</button></div>'); eye.canvas = c; } }
   const p = q.querySelector('.pane'); if (DB.input === 'board') p.innerHTML = board({ attr: 'data-tap="add" role="img" aria-label="Aufs Feld tippen"', over: dots(s.v.darts, '#fff', 6) }); if (DB.input === 'keys') p.innerHTML = keys();
 }
 const keys = () => `<div class="keys">${[...Array(20)].map((_, i) => `<button data-a="key" data-v="${i + 1}">${['', '', 'D', 'T'][S.mult]}${i + 1}</button>`).join('')}<button data-a="key" data-v="25">${S.mult === 2 ? 'Bull' : '25'}</button><button class="w" data-a="mult" data-v="2" aria-pressed="${S.mult === 2}">Double</button><button class="w" data-a="mult" data-v="3" aria-pressed="${S.mult === 3}">Triple</button><button class="w" style="grid-column:span 3" data-a="miss">Daneben</button></div>`;
@@ -144,7 +158,7 @@ function foot() { const q = app.querySelector('.play .foot'); if (!q || display)
 function stat() {
   const q = app.querySelector('.play .stat'); if (!q) return; const st = eye.state, bot = me0().bot, done = s.v.done; let t, act = false;
   if (eye.mode === 'off') t = 'Kamera ist aus. Oben rechts einschalten.'; else if (eye.mode === 'cal') t = 'Suche das Board'; else if (bot) t = `${me0().name} wirft`; else if (st === 'pull') t = 'Pfeile werden gezogen'; else if (done || st === 'full') { t = 'Pfeile ziehen, dann geht’s weiter'; act = true; } else if (st === 'busy') t = 'Sicht verdeckt'; else if (st === 'start') t = 'Kurz ruhig halten'; else if (st === 'unsure') t = 'Nicht sicher erkannt. Bitte eintippen.'; else t = 'Bereit zum Werfen';
-  q.firstChild.textContent = t; q.classList.toggle('act', act);
+  q.firstChild.textContent = t; q.classList.toggle('act', act); q.lastChild.hidden = !(eye.mode === 'run' && (act || st === 'pull' && !bot));
 }
 
 /* ---------- Kamera einrichten ---------- */
@@ -160,7 +174,7 @@ function camUI() {
   else if (eye.mode === 'cal') b.innerHTML = `${chk || '<p>Richte das Handy so aus, dass das ganze Board zu sehen ist. Die Linien rasten von selbst ein.</p>'}<button class="btn red" data-a="camok" ${ok ? '' : 'disabled'}>${S.camBack === 'play' ? 'Passt, Spiel starten' : 'Passt, Probewürfe machen'}</button><div class="row"><button class="btn" data-a="turn" data-v="-1" aria-label="Zahlen gegen den Uhrzeiger drehen">20 nach links</button><button class="btn" data-a="turn" data-v="1" aria-label="Zahlen im Uhrzeiger drehen">20 nach rechts</button><button class="btn txt" data-a="man">Von Hand einstellen</button></div>${(eye.list || []).length > 1 ? `<label class="mut">Kamera<br><select id="dev">${eye.list.map((d, k) => `<option value="${esc(d.deviceId)}" ${d.deviceId === eye.device ? 'selected' : ''}>${esc(d.label || 'Kamera ' + (k + 1))}</option>`).join('')}</select></label>` : ''}${eye.lockOk ? '' : '<p class="mut">Dein Browser lässt mich den Bildschirm nicht wach halten. Stell die Auto-Sperre bitte in den Handy-Einstellungen auf „Nie“.</p>'}`;
   else b.innerHTML = `${chk}<p>Jeder Pfeil sollte mit dem richtigen Feld angesagt werden. Stimmt es nicht, hilft meist mehr Licht oder ein anderer Winkel.</p><div class="row"><button class="btn red grow" data-a="camplay">${S.camBack === 'play' ? 'Spiel starten' : 'Zum Spiel'}</button><button class="btn grow" data-a="recal">Neu ausrichten</button><button class="btn txt" data-a="camoff">Ausschalten</button></div>`;
 }
-async function camGo(id) { S.err = ''; DB.wantCam = S.camBack; save(); /* nach der Erlaubnis lädt die Seite evtl. neu */ try { await eye.start(id); DB.wantCam = null; save(); } catch (e) { eye.stop(); S.err = e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'Keine passende Kamera gefunden.' : e.name === 'NotReadableError' ? 'Die Kamera wird gerade von einer anderen App benutzt.' : 'Kein Zugriff auf die Kamera. Öffne diese Seite direkt in Safari oder Chrome (nicht in der Claude-App) und erlaube die Kamera.'; } camUI(); }
+async function camGo(id) { S.err = ''; DB.wantCam = S.camBack; save(); /* nach der Erlaubnis lädt die Seite evtl. neu */ try { await eye.start(id); DB.wantCam = null; save(); } catch (e) { eye.stop(); S.err = e.name === 'NotFoundError' || e.name === 'OverconstrainedError' ? 'Keine passende Kamera gefunden.' : e.name === 'NotReadableError' ? 'Die Kamera wird gerade von einer anderen App benutzt.' : 'Kein Zugriff auf die Kamera. ' + (window.claude ? 'Öffne diese Seite direkt in Safari oder Chrome (nicht in der Claude-App) und erlaube die Kamera.' : 'Erlaube sie in den Einstellungen deines Handys oder Browsers für diese App.'); } camUI(); }
 
 /* ---------- Pfeil ändern ---------- */
 function editSheet(vi, i) { const d = DB.m.visits[vi].d[i]; S.edit = [vi, i]; const near = []; if (d.x != null) for (const r of [0, 4, 8, 13, 19]) for (let a = 0; a < 16; a++) { const q = V.scoreAt(d.x + r*Math.cos(a*.3927), d.y + r*Math.sin(a*.3927)); if (label(q) !== label(d) && !near.some(n => label(n) === label(q))) near.push(q); }
@@ -180,16 +194,17 @@ const A = {
   quit: () => ask('Spiel verlassen?', '<p>Der Stand bleibt gespeichert, du kannst später weiterspielen.</p><div class="row"><button class="btn go grow" data-a="leave">Pausieren</button><button class="btn red grow" data-a="abort">Abbrechen</button><button class="btn grow" data-a="close">Weiterspielen</button></div>'),
   leave: () => { closeSheet(); clearTimeout(S.tm); eye.stop(); go('home'); }, abort: () => { closeSheet(); clearTimeout(S.tm); eye.stop(); DB.m = null; go('home'); }, close: closeSheet,
   mute: () => { DB.cfg.voice = DB.cfg.voice === 'off' ? 'each' : 'off'; save(); draw(); toast(DB.cfg.voice === 'off' ? 'Ansage aus' : 'Ansage an'); }, tab: v => { DB.input = v; save(); inp(); stat(); },
-  key: v => { const n = +v; add({ n, m: n === 25 ? Math.min(2, S.mult) : S.mult }); S.mult = 1; if (DB.input === 'keys') inp(); }, mult: v => { S.mult = S.mult === +v ? 1 : +v; inp(); }, miss: () => add({ n: 0, m: 0 }), undo, next: () => closeVisit(),
+  key: v => { const n = +v; add({ n, m: n === 25 ? Math.min(2, S.mult) : S.mult }); S.mult = 1; if (DB.input === 'keys') inp(); }, mult: v => { S.mult = S.mult === +v ? 1 : +v; inp(); }, miss: () => add({ n: 0, m: 0 }), undo, next: () => closeVisit(), pulled: () => { eye.reset(); S.pend = false; const v = DB.m.visits[DB.m.visits.length - 1]; if (v && !v.c && v.d.length && !me0().bot) closeVisit(true); else stat(); toast('Alles klar, das Board ist leer'); },
   edit: (v, e) => { if (display || me0().bot) return; clearTimeout(S.tm); S.arm = false; editSheet(+e.vi, +e.i); }, fix: (v, e) => setDart(...S.edit, { n: +e.n, m: +e.m }), fixdel: () => setDart(...S.edit, null),
   undoEnd: () => { const m = DB.m || DB.hist[0]; DB.hist = DB.hist.filter(h => h.id !== m.id); delete m.end; delete m.win; DB.m = m; undo(); }, done: () => { DB.m = null; eye.stop(); go('home'); }, show: v => { DB.m = null; const m = DB.hist.find(h => h.id === v); DB.hist = DB.hist.filter(h => h !== m); const keep = DB.hist; DB.hist = [m, ...keep]; S.scr = 'end'; render(); DB.hist.sort((a, b) => b.end - a.end); scrollTo(0, 0); },
-  who: v => { S.who = v; render(); }, cfg: (v, e) => { DB.cfg[e.k] = v === 'true' ? true : v === 'false' ? false : v; save(); profile(); render(); if (e.k !== 'beep') say('Einhundertachtzig', 'One hundred and eighty', true); },
+  inst: async () => { const p = prompt; prompt = null; if (p) { p.prompt(); await p.userChoice.catch(() => {}); render(); } },
+  who: v => { S.who = v; render(); }, cfg: (v, e) => { DB.cfg[e.k] = v === 'true' ? true : v === 'false' ? false : v; save(); profile(); render(); if (e.k !== 'beep') say('n180', 'Einhundertachtzig', 'One hundred and eighty', true); },
   ren: v => ask('Name ändern', `<form class="add" data-f="ren" data-v="${v}"><input type="text" id="rn" maxlength="18" value="${esc(DB.pl.find(p => p.id === v).name)}" aria-label="Name"><button class="btn go">Sichern</button></form>`), delp: v => { if (DB.pl.length < 2) return toast('Ein Spieler muss bleiben'); DB.pl = DB.pl.filter(p => p.id !== v); DB.sel = DB.sel.filter(x => x !== v); save(); profile(); render(); },
   camset: () => { S.camBack = 'back'; S.tests = []; clearTimeout(S.tm); DB.input = 'cam'; if (eye.mode === 'run') eye.calibrate(); go('cam'); }, camx: () => { if (S.camBack === 'back' && DB.m) { if (eye.mode === 'cal') { if (eye.cam && eye.good > 1) eye.run(); else eye.stop(); } S.camBack = null; go('play'); turn(); } else { eye.stop(); const b = S.camBack; S.camBack = null; go(b === 'play' ? 'setup' : 'home'); } },
-  camgo: () => camGo(), camok: () => { if (!eye.run()) return; S.tests = []; if (S.camBack === 'play') { S.camBack = null; newMatch(); } else if (S.camBack === 'back' && DB.m) { S.camBack = null; go('play'); turn(); } else camUI(); }, camplay: () => { eye.reset(); DB.input = 'cam'; if (S.camBack === 'back' && DB.m) { S.camBack = null; go('play'); turn(); } else go('setup'); }, camoff: () => { eye.stop(); camUI(); }, recal: () => { S.tests = []; eye.calibrate(); },
+  camgo: () => camGo(), camok: () => { if (!eye.run()) return; S.tests = []; if (S.camBack === 'play') { S.camBack = null; newMatch(); } else if (S.camBack === 'back' && DB.m) { S.camBack = null; go('play'); turn(); } else camUI(); }, camplay: () => { S.pend = eye.darts.length > 0; DB.input = 'cam'; if (S.camBack === 'back' && DB.m) { S.camBack = null; go('play'); turn(); } else go('setup'); }, camoff: () => { eye.stop(); camUI(); }, recal: () => { S.tests = []; eye.calibrate(); },
   nocam: () => { DB.input = 'board'; S.camBack = null; newMatch(); }, turn: v => { eye.turn(+v); DB.rot = eye.rot; save(); }, man: () => { eye.manualStart(); camUI(); }, msnap: () => eye.manualSnap(), disp: () => { location.hash = 'anzeige'; location.reload(); }
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) { const f = A[b.dataset.a]; if (f) f(b.dataset.v, b.dataset); } else if (e.target === sheet) closeSheet(); });
+document.addEventListener('click', e => { try { Caller.ac(); } catch (x) { /* kein Ton */ } if (DB.cfg.voice !== 'off' && DB.cfg.caller !== 'phone' && !display) Caller.load(DB.cfg.caller); const b = e.target.closest('[data-a]'); if (b && !b.disabled) { const f = A[b.dataset.a]; if (f) f(b.dataset.v, b.dataset); } else if (e.target === sheet) closeSheet(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target, v = f.querySelector('input').value.trim(); if (!v) return; if (f.dataset.f === 'add') { const p = { id: uid(), name: v }; DB.pl.push(p); DB.sel.push(p.id); } else { DB.pl.find(p => p.id === f.dataset.v).name = v; closeSheet(); } save(); profile(); render(); });
 document.addEventListener('input', e => { if (e.target.id === 'botr') { DB.bot = +e.target.value; $('#bl').textContent = DB.bot; $('#ba').textContent = `(Average etwa ${BOT[DB.bot]})`; save(); } });
 document.addEventListener('change', e => { if (e.target.id === 'dev') camGo(e.target.value); });
@@ -202,7 +217,7 @@ document.addEventListener('pointermove', e => { if (tap && tap.isConnected) aim(
 document.addEventListener('pointerup', e => { if (!tap) return; const t = tap; if (!t.isConnected) { tap = null; return; } const d = aim(e); tap = null; t.querySelector('.aim').remove(); if (t.dataset.tap === 'fix') setDart(...S.edit, d); else add(d); });
 document.addEventListener('pointercancel', () => { if (tap) { const g = tap.querySelector('.aim'); if (g) g.remove(); tap = null; } });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !sheet.hidden) closeSheet(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden && eye.stream) { eye.video.play().catch(() => {}); eye._lock(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) eye.wake(); });
 
 /* ---------- Anzeige auf zweitem Gerät ---------- */
 function wait(t) { app.innerHTML = `<div class="wrap set" style="padding-top:40px"><h1 style="font-size:56px">Anzeige</h1><p>${t}</p><p><button class="btn" data-a="undisp">Zurück zur App</button></p></div>`; }
