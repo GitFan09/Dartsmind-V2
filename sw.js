@@ -4,8 +4,8 @@ self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.o
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('oche-') && x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
   const q = e.request, u = new URL(q.url); if (q.method !== 'GET' || u.origin !== location.origin || q.headers.has('range')) return;
-  const put = r => { if (r.ok) { const k = r.clone(); caches.open(C).then(c => c.put(q, k)); } return r; }, old = () => caches.match(q, { ignoreSearch: true });
-  if (/\/(voice|fonts|icons)\//.test(u.pathname)) { e.respondWith(old().then(r => r || fetch(q).then(put))); return; }
-  const net = fetch(new Request(q.url, { cache: 'no-cache' })).then(put), late = new Promise(r => setTimeout(r, 3000)).then(old).then(r => r || net);
+  const put = r => { if (r.ok) { const k = r.clone(); caches.open(C).then(c => c.put(q, k)); } return r; }, old = x => caches.match(q, { ignoreSearch: !x });
+  if (/\/(voice|fonts|icons)\//.test(u.pathname)) { e.respondWith(old(true).then(r => r || fetch(q).then(put))); return; }
+  const net = fetch(new Request(q.url, { cache: 'no-cache' })).then(put), late = new Promise(r => setTimeout(r, 3000)).then(() => old()).then(r => r || net);
   e.respondWith(Promise.race([net, late]).catch(() => old().then(r => r || Response.error())));
 });
