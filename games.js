@@ -1,4 +1,4 @@
-/* Oche – Spielregeln. Ein Match ist nur { game, opts, players, seed, visits:[{d:[Dart], c:geschlossen}] };
+/* DARTSMIND-Pro – Spielregeln. Ein Match ist nur { game, opts, players, seed, visits:[{d:[Dart], c:geschlossen}] };
    der komplette Spielstand wird daraus jedes Mal neu berechnet. Dadurch sind Rückgängig und Korrigieren immer korrekt. */
 (function (root) {
 'use strict';

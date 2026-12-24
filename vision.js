@@ -1,4 +1,4 @@
-/* Oche – Kamera-Erkennung.
+/* DARTSMIND-Pro – Kamera-Erkennung.
    Läuft komplett im Browser, kein Bild verlässt das Gerät.
    1. autoCalibrate(): findet das Board über Rot/Grün-Ringe und passt Homographie + Linsenverzerrung an die Drähte an.
    2. Detector: vergleicht ruhige Bilder mit dem letzten Zustand, isoliert den neuen Pfeil und sucht dessen Spitze. */
@@ -292,13 +292,20 @@ class Detector {
     const med = df.slice().sort()[df.length >> 1], th = Math.max(5, 7*med); let mv = 0;
     for (let y = 1; y < bh-1; y++) for (let x = 1; x < bw-1; x++) { const i = y*bw+x; if (df[i] > th + .12*(Math.abs(p[i+1]-p[i-1]) + Math.abs(p[i+bw]-p[i-bw]))) mv++; }
     this.motion = mv / df.length;
-    if (mv > Math.max(2, df.length*.0012)) { this.still = 0; this.na = 0; if (this.motion > .12) this.hand = true; this._st(this.motion > .12 ? 'busy' : 'moving'); return; }
+    if (mv > Math.max(2, df.length*.0012)) { this.still = 0; this.na = 0; this.calm = 0; if (this.motion > .12) this.hand = true; this._st(this.motion > .12 ? 'busy' : 'moving'); return; }
     this.still++; if (this.still < 2) return;
+    if (this.calm && this.calm < 48 && this._same(g, bw)) { this.calm++; return; } this.calm = 0;
     const N = W*H*3; if (!this.acc || !this.na) { this.acc = new Float32Array(N); this.na = 0; }
     const a = this.acc; for (let i = 0, j = 0; j < N; i += 4, j += 3) { a[j] += d[i]; a[j+1] += d[i+1]; a[j+2] += d[i+2]; }
     if (++this.na < 3) return;
     for (let j = 0; j < N; j++) a[j] /= 3; this.acc = null; this.na = 0;
-    this._still(a);
+    this.quiet = false; this._still(a); if (!this.quiet) this.qn = 0; else if (this.qn >= 4) { this.calm = 1; this.g0 = g; }   // erst viermal mitteln (rauscharmes Vergleichsbild), dann sparen
+  }
+  /* Strom sparen: Hat sich seit der letzten vollen Auswertung („nichts Neues“) irgendein 8x8-Feld auch nur leicht verändert? Wenn nicht, ist die teure Auswertung unnötig.
+     Zur Sicherheit läuft sie trotzdem alle paar Sekunden. */
+  _same(g, bw) {
+    const o = this.g0; if (!o || o.length !== g.length) return false; let a = 0, b = 0; for (let i = 0; i < g.length; i++) { a += g[i]; b += o[i]; } const q = a/(b||1); if (Math.abs(q-1) > .03) return false;
+    for (let i = bw+1; i < g.length-bw-1; i++) if (Math.abs(g[i] - q*o[i]) > 3 + .1*(Math.abs(o[i+1]-o[i-1]) + Math.abs(o[i+bw]-o[i-bw]))) return false; return true;
   }
   _still(cur) {
     if (!this.ref) { this.ref = this.empty = cur; this._recal(cur); this._st('ready'); return; }
@@ -308,7 +315,7 @@ class Detector {
     if (r.area > 60) { const s = this._shift(cur, this.ref); if (s) { this._move(s[0], s[1], cur); r = this._diff(cur, this.ref); } }
     const mm2 = this.cam.ppm**2;
     if (r.area > 16000*mm2) { this.hand = true; this._st('busy'); if (++this.fails > 14) { if (!this.darts.length) this._rebase(cur); else if (match(this.cam, this._img(cur)) > .5) { this.ref = cur; this.fails = 0; } } return; }
-    if (r.area < 60*mm2) { this.fails = 0; this._blend(cur); this._st(this.darts.length >= this.max ? 'full' : 'ready'); return; }
+    if (r.area < 60*mm2) { this.fails = 0; this.quiet = true; this._blend(cur); this._st(this.darts.length >= this.max ? 'full' : 'ready'); return; }
     /* Wird gerade gezogen? Dann sieht die geänderte Stelle wieder aus wie das leere Board. */
     if (this.darts.length) {
       let back = 0, n = 0; const e = this._diff(cur, this.empty).D; for (let i = 0; i < r.mask.length; i++) if (r.mask[i]) { n++; if (e[i] < r.T) back++; }
@@ -334,7 +341,7 @@ class Detector {
   }
   _rebase(cur) { this.ref = this.empty = cur; this.hand = false; this.fails = 0; this._recal(cur); }
   _out(cur) { this.darts = []; this.nb = 0; this.pull = this.hand = false; this.ref = this.empty = cur; this.fails = 0; this._recal(cur); this._st('ready'); this.cb.onTakeout && this.cb.onTakeout(); }
-  _blend(cur) { if (++this.idle % 4) return; const r = this.ref, same = this.ref === this.empty, o = new Float32Array(r.length); for (let i = 0; i < r.length; i++) o[i] = r[i]*.7 + cur[i]*.3; this.ref = o; if (same) this.empty = o; this.hand = false; }
+  _blend(cur) { const t = Date.now(); this.qn = (this.qn || 0) + 1; if (this.qn > 4 && ++this.idle % 4 && t - (this.tb || 0) < 2400) return; this.tb = t; const r = this.ref, same = this.ref === this.empty, o = new Float32Array(r.length); for (let i = 0; i < r.length; i++) o[i] = r[i]*.7 + cur[i]*.3; this.ref = o; if (same) this.empty = o; if (this.qn >= 4) this.hand = false; }
   _recal(cur) {                                 // leeres Board: Ausrichtung nachziehen (Handy verrutscht?)
     const im = this._img(cur), a = match(this.cam, im), c = refine(this.cam, im, a > .6 ? [4, 3, 3, 2.5] : [11, 8, 6, 4, 3, 3]); const b = c ? match(c, im) : -1;
     if (b > .5 && b >= a - .02) { this.cam = c; this.quality = b; this.cb.onCam && this.cb.onCam(c); } else this.quality = a;
@@ -511,7 +518,7 @@ function engine(post) {
     if (m.t === 'cal') { let r = null; try { r = m.cam ? snap(Cam.from(m.cam), im) : autoCalibrate(im); } catch (e) { /* Bild unbrauchbar */ } post({ t: 'cal', id: m.id, W: m.W, cam: r && r.cam.toJSON(), quality: r ? r.quality : 0 }); }
     if (m.t === 'init') { const len = det ? det.len : m.len; det = new Detector(Cam.from(m.cam), m.W, m.H, { onDart: d => post({ t: 'dart', d: cl(d), len: det.len }), onTakeout: () => post({ t: 'out' }), onState: s => post({ t: 'state', s }), onCam: c => post({ t: 'cam', cam: c.toJSON() }), onLost: () => post({ t: 'lost' }) }); det.len = len; }
     if (m.t === 'reset' && det) det.reset();
-    if (m.t === 'f') { try { if (det && det.W === m.W && det.H === m.H) det.push(im); } catch (e) { post({ t: 'err', e: String(e) }); } post({ t: 'ack' }); }
+    if (m.t === 'f') { try { if (det && det.W === m.W && det.H === m.H) det.push(im); } catch (e) { post({ t: 'err', e: String(e) }); } post({ t: 'ack', calm: !!det && det.calm > 12 }); }
   };
 }
 if (typeof window === 'undefined' && typeof importScripts === 'function') { const h = engine(m => postMessage(m)); onmessage = e => h(e.data); }

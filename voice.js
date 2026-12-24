@@ -1,4 +1,4 @@
-/* Oche – Caller: spielt fertige Clips aus voice/<name>.mp3 (Lage der Clips in voice/<name>.json), sonst die Stimme des Geräts. */
+/* DARTSMIND-Pro – Caller: spielt fertige Clips aus voice/<name>.mp3 (Lage der Clips in voice/<name>.json), sonst die Stimme des Geräts. */
 (function (root) {
 'use strict';
 /* ?2 = Stand der Clips. Nach dem Neuerzeugen erhöhen, sonst spielt das Handy die alten aus dem Speicher. */

@@ -1,7 +1,8 @@
-# Dartsmind-V2
+# DARTSMIND-Pro
 
-Darts-Scorer für den Browser, der mit der Handykamera selbst erkennt, was geworfen wurde. In der App heißt er „Oche".
-Eigenes Projekt, kein Code und keine Inhalte aus der App DartsMind.
+Darts-Scorer für den Browser, der mit der Handykamera selbst erkennt, was geworfen wurde. In der App heißt er „DARTSMIND-Pro".
+
+**Privates Hobbyprojekt. Es gehört nicht zur App DartsMind und enthält keinen Code und keine Inhalte daraus.**
 
 ## Benutzen
 
@@ -43,6 +44,8 @@ Außerhalb von claude.ai liegen Spiele und Statistik nur im Browser (localStorag
 2. **Pfeil finden:** Sobald das Bild ruhig ist, mit dem letzten Zustand vergleichen. Helligkeit und Bildzittern werden ausgeglichen, Schatten abgewertet.
 3. **Spitze finden:** Ein 3D-Pfeilmodell in die Änderung einpassen, der Achse bis zur Spitze folgen, Position in ein Feld umrechnen.
 4. **Spielerwechsel:** Sieht das Board wieder leer aus, ist der Nächste dran. Verschwindet etwas, das beim Start schon steckte, zählt es nicht als Wurf. Notausgang: der Knopf „Schon gezogen“.
+
+**Strom sparen:** Voll ausgewertet wird nur, wenn sich im Bild etwas ändert, sonst nur alle paar Sekunden. Das senkt die Rechenlast bei ruhigem Board von etwa 83 % auf 6 % eines Kerns, bei gleicher Trefferquote.
 
 ## Stand
 

@@ -1,4 +1,4 @@
-/* Oche – Kamera: Videostream, Kalibrierung, Bildschleife und Vorschau. */
+/* DARTSMIND-Pro – Kamera: Videostream, Kalibrierung, Bildschleife und Vorschau. */
 (function (root) {
 'use strict';
 const V = root.Vision;
@@ -28,13 +28,13 @@ class Eye {
   calibrate() { this.mode = 'cal'; this.cam = null; this.good = 0; this.manual = null; this.quality = 0; this.id++; this.darts = []; this.on.change(); }
   grab(x, y, w, h, W, H) { this.g.width = W; this.g.height = H; this.cx.imageSmoothingQuality = 'high'; this.cx.drawImage(this.video, x, y, w, h, 0, 0, W, H); return this.cx.getImageData(0, 0, W, H); }
   _loop() {
-    clearTimeout(this.tm); const tick = () => { this.tm = setTimeout(tick, this.mode === 'cal' ? 350 : 80); const vw = this.video.videoWidth, vh = this.video.videoHeight; if (!vw || document.hidden) { this.t0 = Date.now(); return; } if (this.busy) { if (Date.now() - this.t0 > 9000) this._revive(); return; } this.t0 = Date.now();
+    clearTimeout(this.tm); const tick = () => { this.tm = setTimeout(tick, this.mode === 'cal' ? 350 : this.calm ? 150 : 80); const vw = this.video.videoWidth, vh = this.video.videoHeight; if (!vw || document.hidden) { this.t0 = Date.now(); return; } if (this.busy) { if (Date.now() - this.t0 > 9000) this._revive(); return; } this.t0 = Date.now();
       if (this.mode === 'cal' && !this.manual) { const s = Math.min(1, 1280 / Math.max(vw, vh)), W = Math.round(vw*s), H = Math.round(vh*s), im = this.grab(0, 0, vw, vh, W, H); this.busy = true; this.send({ t: 'cal', id: this.id, buf: im.data.buffer, W, H }); }
       if (this.mode === 'run') { if (vw !== this.vw || vh !== this.vh) return this.calibrate(); const r = this.reg, im = this.grab(r.x, r.y, r.w, r.h, r.W, r.H); this.busy = true; this.send({ t: 'f', buf: im.data.buffer, W: r.W, H: r.H }); } };
-    tick(); let last = 0; const draw = t => { this.raf = requestAnimationFrame(draw); if (t - last > 60) { last = t; this.draw(); } }; this.raf = requestAnimationFrame(draw);
+    tick(); let last = 0; const draw = t => { this.raf = requestAnimationFrame(draw); if (t - last > (this.calm && this.mode === 'run' ? 140 : 60)) { last = t; this.draw(); } }; this.raf = requestAnimationFrame(draw);
   }
   _recv(m) {
-    if (m.t === 'ack') this.busy = false;
+    if (m.t === 'ack') { this.busy = false; this.calm = m.calm; }
     if (m.t === 'cal') { this.busy = false; if (m.id !== this.id || this.mode !== 'cal') return; const vw = this.video.videoWidth, c = m.cam && V.Cam.from(m.cam).crop(0, 0, vw / m.W);
       if (this.manual) { this.quality = m.quality; if (c) { this.cam = c; this.manual = null; this.good = 3; } this.on.snap(!!c); return this.on.change(); }
       this.quality = m.quality; if (c && m.quality > .66) { this.cam = c.rotate(this.rot); this.good++; } else { this.good = 0; this.cam = null; } this.on.change(); }
@@ -50,7 +50,7 @@ class Eye {
   async wake() { if (!this.stream) return; this._lock(); await this.video.play().catch(() => {}); const t = this.video.currentTime; await new Promise(r => setTimeout(r, 1500)); const tr = this.stream && this.stream.getVideoTracks()[0]; if (!this.stream || document.hidden || (tr && tr.readyState === 'live' && this.video.currentTime !== t)) return; const run = this.mode === 'run'; try { await this.start(this.device); if (run) this.on.lost(); } catch (e) { this.stop(); this.on.change(); } }
   turn(d) { this.rot = (this.rot + d + 20) % 20; if (this.cam) this.cam = this.cam.rotate(d); }
   /* Kalibrierung übernehmen und Würfe erkennen */
-  run() { if (!this.cam) return false; this.vw = this.video.videoWidth; this.vh = this.video.videoHeight; this.reg = V.region(this.cam, this.vw, this.vh, 800); this.rc = this.cam.crop(this.reg.x, this.reg.y, this.reg.s); this.darts = []; this.manual = null; this.mode = 'run'; this.send({ t: 'init', cam: this.rc.toJSON(), W: this.reg.W, H: this.reg.H, len: this.len }); this.on.change(); return true; }
+  run() { if (!this.cam) return false; this.vw = this.video.videoWidth; this.vh = this.video.videoHeight; this.reg = V.region(this.cam, this.vw, this.vh, 800); this.rc = this.cam.crop(this.reg.x, this.reg.y, this.reg.s); this.darts = []; this.manual = null; this.calm = false; this.mode = 'run'; this.send({ t: 'init', cam: this.rc.toJSON(), W: this.reg.W, H: this.reg.H, len: this.len }); this.on.change(); return true; }
   reset() { if (this.mode === 'run') { this.darts = []; this.state = 'start'; this.send({ t: 'reset' }); } }
   /* von Hand: vier Punkte auf der Außenkante des Doppelrings */
   static get PTS() { return [.5, 5.5, 10.5, 15.5].map(k => V.polar(170, k * V.SEG)); }

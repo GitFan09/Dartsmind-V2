@@ -1,5 +1,5 @@
-/* Oche – offline nutzbar. Programmteile: erst Netz (damit Updates sofort da sind), sonst Speicher. Stimmen, Schriften, Symbole: erst Speicher. */
-const C = 'oche-1', SHELL = ['./', 'style.css', 'vision.js', 'games.js', 'camera.js', 'voice.js', 'app.js', 'manifest.webmanifest', 'icons/192.png', ...['400', '500', '600', 'c500', 'c600', 'c700'].map(f => `fonts/${f}.woff2`)];
+/* DARTSMIND-Pro – offline nutzbar. Programmteile: erst Netz (damit Updates sofort da sind), sonst Speicher. Stimmen, Schriften, Symbole: erst Speicher. */
+const C = 'oche-2', SHELL = ['./', 'style.css', 'vision.js', 'games.js', 'camera.js', 'voice.js', 'app.js', 'manifest.webmanifest', 'icons/192.png', ...['400', '500', '600', 'c500', 'c600', 'c700'].map(f => `fonts/${f}.woff2`)];
 self.addEventListener('install', e => { self.skipWaiting(); e.waitUntil(caches.open(C).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))); });
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('oche-') && x !== C).map(x => caches.delete(x)))).then(() => clients.claim())));
 self.addEventListener('fetch', e => {
